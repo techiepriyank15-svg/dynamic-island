@@ -708,7 +708,7 @@ public class IslandService extends NotificationListenerService {
         }
 
         @Override
-        protected void onScreenStateChanged(int screenState) {
+        public void onScreenStateChanged(int screenState) {
             super.onScreenStateChanged(screenState);
             if (screenState == View.SCREEN_STATE_ON && playing) invalidate();
         }
@@ -776,7 +776,7 @@ public class IslandService extends NotificationListenerService {
         }
 
         @Override
-        protected void onScreenStateChanged(int screenState) {
+        public void onScreenStateChanged(int screenState) {
             super.onScreenStateChanged(screenState);
             if (screenState == View.SCREEN_STATE_ON && playing) invalidate();
         }
