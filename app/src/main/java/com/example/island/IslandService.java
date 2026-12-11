@@ -1,6 +1,5 @@
 package com.example.island;
 
-import android.animation.ObjectAnimator;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -8,7 +7,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
@@ -23,7 +21,6 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,7 +34,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
-import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -51,16 +47,11 @@ public class IslandService extends NotificationListenerService {
 
     private static final int NONE = 0, NOTIF = 1, MUSIC = 2;
     private static final long NOTIF_MS = 4000;
-    private static final long EXPAND_MS = 4000;
+    private static final long EXPAND_MS = 4500;
     private static final long PAUSE_KEEP_MS = 8000;
 
-    // ---- size / look knobs (yahin se chota-bada kar sakte ho) ----
-    private static final int TOP_MARGIN_DP = 8;
-    private static final int EXPANDED_WIDTH_DP = 250;   // pehle 290 tha
-    private static final int ART_BIG_DP = 36;           // pehle 44
-    private static final int[] BG_COLORS = {0xFF000000, 0xFF040A1E, 0xFF0A2468, 0xFF1F5BFF};
-    private static final int[] BG_COLORS_COMPACT = {0xFF1A46C8, 0xFF000000, 0xFF000000, 0xFF1A46C8};
-    private static final int BG_STROKE = 0x405AB0FF;
+    private static final int[] COMPACT_COLORS = {0xFF04070E, 0xFF0A1D42, 0xFF1A4FD6};
+    private static final int[] EXPANDED_COLORS = {0xFF03050A, 0xFF091B3D, 0xFF123B88, 0xFF1D63FF};
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WindowManager wm;
@@ -82,8 +73,7 @@ public class IslandService extends NotificationListenerService {
     private TextView tvTitle, tvArtist, tvPos, tvTotal;
     private Wave progress;
     private Bars barsSmall, barsBig;
-    private ObjectAnimator spinSmall, spinBig;
-    private Ctl btnPrev, btnPlay, btnNext;
+    private Ctl btnPrev, btnPlay, btnStop, btnNext;
 
     private final Runnable notifHide = this::collapseNotif;
     private final Runnable collapseR = () -> setExpanded(false);
@@ -154,13 +144,15 @@ public class IslandService extends NotificationListenerService {
         h.post(() -> showNotif(title, text, ic, pi));
     }
 
-    private GradientDrawable makeBg(int radiusDp, GradientDrawable.Orientation o, int[] colors) {
-        GradientDrawable g = new GradientDrawable();
-        g.setOrientation(o);
-        g.setColors(colors);
-        g.setCornerRadius(dp(radiusDp));
-        g.setStroke(Math.max(1, dp(1)), BG_STROKE);
-        return g;
+    private GradientDrawable makeBg(int[] colors, float radiusPx, GradientDrawable.Orientation ori, int strokeWidthPx, int strokeColor) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setOrientation(ori);
+        bg.setColors(colors);
+        bg.setCornerRadius(radiusPx);
+        if (strokeWidthPx > 0) {
+            bg.setStroke(strokeWidthPx, strokeColor);
+        }
+        return bg;
     }
 
     private void showNotif(CharSequence title, CharSequence text, Drawable icon, PendingIntent pi) {
@@ -170,20 +162,21 @@ public class IslandService extends NotificationListenerService {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setGravity(Gravity.CENTER_VERTICAL);
-        root.setPadding(dp(12), dp(8), dp(16), dp(8));
-        root.setBackground(makeBg(24, GradientDrawable.Orientation.LEFT_RIGHT, BG_COLORS));
+        root.setPadding(dp(10), dp(6), dp(14), dp(6));
+        root.setBackground(makeBg(EXPANDED_COLORS, dp(22),
+                GradientDrawable.Orientation.LEFT_RIGHT, dp(1), Color.parseColor("#555AA9FF")));
 
         ImageView iv = new ImageView(this);
         if (icon != null) iv.setImageDrawable(icon);
-        root.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        root.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(12), 0, 0, 0);
+        col.setPadding(dp(10), 0, 0, 0);
 
         TextView tt = new TextView(this);
         tt.setTextColor(Color.WHITE);
-        tt.setTextSize(13);
+        tt.setTextSize(12.5f);
         tt.setTypeface(Typeface.DEFAULT_BOLD);
         tt.setSingleLine(true);
         tt.setEllipsize(TextUtils.TruncateAt.END);
@@ -191,8 +184,8 @@ public class IslandService extends NotificationListenerService {
         col.addView(tt);
 
         TextView tx = new TextView(this);
-        tx.setTextColor(Color.parseColor("#A9C1F0"));
-        tx.setTextSize(11);
+        tx.setTextColor(Color.parseColor("#B6D4FF"));
+        tx.setTextSize(10.5f);
         tx.setMaxLines(1);
         tx.setEllipsize(TextUtils.TruncateAt.END);
         tx.setText(text == null ? "" : text);
@@ -209,7 +202,7 @@ public class IslandService extends NotificationListenerService {
             restoreMusic();
         });
 
-        int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(290));
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(28), dp(268));
         root.setAlpha(0f);
         if (!addWindow(root, w)) return;
         island = root;
@@ -223,7 +216,7 @@ public class IslandService extends NotificationListenerService {
         if (mode != NOTIF || island == null) return;
         final View v = island;
         v.animate().scaleX(0.3f).scaleY(0.5f).alpha(0f)
-                .setDuration(250)
+                .setDuration(220)
                 .withEndAction(() -> {
                     if (island == v) {
                         removeNow();
@@ -381,23 +374,21 @@ public class IslandService extends NotificationListenerService {
     private View buildMusicView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(8), dp(4), dp(8), dp(4));
-        bgDrawable = makeBg(16, GradientDrawable.Orientation.LEFT_RIGHT, BG_COLORS_COMPACT);
+        root.setPadding(dp(7), dp(4), dp(7), dp(4));
+        bgDrawable = makeBg(COMPACT_COLORS, dp(15),
+                GradientDrawable.Orientation.LEFT_RIGHT, dp(1), Color.parseColor("#4457A6FF"));
         root.setBackground(bgDrawable);
 
-        // ----- compact -----
         compactRow = new LinearLayout(this);
         compactRow.setOrientation(LinearLayout.HORIZONTAL);
         compactRow.setGravity(Gravity.CENTER_VERTICAL);
-        artSmall = roundImage(dp(11));
-        spinSmall = spin(artSmall);
-        compactRow.addView(artSmall, new LinearLayout.LayoutParams(dp(22), dp(22)));
-        compactRow.addView(new View(this), new LinearLayout.LayoutParams(dp(44), 1));
+        artSmall = roundImage(dp(10));
+        compactRow.addView(artSmall, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        compactRow.addView(new View(this), new LinearLayout.LayoutParams(dp(34), 1));
         barsSmall = new Bars(this);
-        compactRow.addView(barsSmall, new LinearLayout.LayoutParams(dp(16), dp(14)));
+        compactRow.addView(barsSmall, new LinearLayout.LayoutParams(dp(15), dp(12)));
         root.addView(compactRow);
 
-        // ----- expanded -----
         expandedBox = new LinearLayout(this);
         expandedBox.setOrientation(LinearLayout.VERTICAL);
         expandedBox.setVisibility(View.GONE);
@@ -405,13 +396,12 @@ public class IslandService extends NotificationListenerService {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        artBig = roundImage(dp(ART_BIG_DP / 2));
-        spinBig = spin(artBig);
-        head.addView(artBig, new LinearLayout.LayoutParams(dp(ART_BIG_DP), dp(ART_BIG_DP)));
+        artBig = roundImage(dp(19));
+        head.addView(artBig, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(10), 0, dp(6), 0);
+        col.setPadding(dp(8), 0, dp(6), 0);
         tvTitle = new TextView(this);
         tvTitle.setTextColor(Color.WHITE);
         tvTitle.setTextSize(13);
@@ -420,7 +410,7 @@ public class IslandService extends NotificationListenerService {
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(tvTitle);
         tvArtist = new TextView(this);
-        tvArtist.setTextColor(Color.parseColor("#9DB7E8"));
+        tvArtist.setTextColor(Color.parseColor("#A7C9FF"));
         tvArtist.setTextSize(11);
         tvArtist.setSingleLine(true);
         tvArtist.setEllipsize(TextUtils.TruncateAt.END);
@@ -428,23 +418,23 @@ public class IslandService extends NotificationListenerService {
         head.addView(col, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         barsBig = new Bars(this);
-        head.addView(barsBig, new LinearLayout.LayoutParams(dp(18), dp(14)));
+        head.addView(barsBig, new LinearLayout.LayoutParams(dp(16), dp(13)));
         expandedBox.addView(head);
 
         progress = new Wave(this);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(16));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(15));
         plp.topMargin = dp(6);
         expandedBox.addView(progress, plp);
 
         LinearLayout times = new LinearLayout(this);
         times.setOrientation(LinearLayout.HORIZONTAL);
         tvPos = new TextView(this);
-        tvPos.setTextColor(Color.parseColor("#9DB7E8"));
-        tvPos.setTextSize(10);
+        tvPos.setTextColor(Color.parseColor("#A7C9FF"));
+        tvPos.setTextSize(9.5f);
         tvTotal = new TextView(this);
-        tvTotal.setTextColor(Color.parseColor("#9DB7E8"));
-        tvTotal.setTextSize(10);
+        tvTotal.setTextColor(Color.parseColor("#A7C9FF"));
+        tvTotal.setTextSize(9.5f);
         tvTotal.setGravity(Gravity.END);
         times.addView(tvPos, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -457,17 +447,25 @@ public class IslandService extends NotificationListenerService {
         ctl.setGravity(Gravity.CENTER);
         btnPrev = new Ctl(this, 0);
         btnPlay = new Ctl(this, 2);
+        btnStop = new Ctl(this, 4);
         btnNext = new Ctl(this, 3);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(42), dp(42));
-        plp2.leftMargin = dp(16);
-        plp2.rightMargin = dp(16);
-        ctl.addView(btnPrev, slp);
-        ctl.addView(btnPlay, plp2);
-        ctl.addView(btnNext, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        LinearLayout.LayoutParams sideLp = new LinearLayout.LayoutParams(dp(34), dp(30));
+        sideLp.leftMargin = dp(3);
+        sideLp.rightMargin = dp(3);
+
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        playLp.leftMargin = dp(6);
+        playLp.rightMargin = dp(6);
+
+        ctl.addView(btnPrev, sideLp);
+        ctl.addView(btnPlay, playLp);
+        ctl.addView(btnStop, sideLp);
+        ctl.addView(btnNext, sideLp);
+
         LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ctlp.topMargin = dp(4);
+        ctlp.topMargin = dp(3);
         expandedBox.addView(ctl, ctlp);
         root.addView(expandedBox);
 
@@ -485,6 +483,12 @@ public class IslandService extends NotificationListenerService {
                 else mc.getTransportControls().play();
             }
             bump();
+        });
+        btnStop.setOnClickListener(v -> {
+            if (mc != null) mc.getTransportControls().stop();
+            musicActive = false;
+            h.removeCallbacks(pauseHide);
+            removeNow();
         });
 
         root.setOnClickListener(v -> {
@@ -511,20 +515,22 @@ public class IslandService extends NotificationListenerService {
         compactRow.setVisibility(e ? View.GONE : View.VISIBLE);
         expandedBox.setVisibility(e ? View.VISIBLE : View.GONE);
         if (e) {
-            island.setPadding(dp(12), dp(10), dp(12), dp(8));
+            island.setPadding(dp(11), dp(9), dp(11), dp(6));
             ((LinearLayout) island).setMinimumWidth(
-                    Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(EXPANDED_WIDTH_DP)));
+                    Math.min(getResources().getDisplayMetrics().widthPixels - dp(28), dp(268)));
             bgDrawable.setOrientation(GradientDrawable.Orientation.TL_BR);
-            bgDrawable.setColors(BG_COLORS);
+            bgDrawable.setColors(EXPANDED_COLORS);
             bgDrawable.setCornerRadius(dp(24));
+            bgDrawable.setStroke(dp(1), Color.parseColor("#6666B2FF"));
             h.removeCallbacks(tick);
             h.post(tick);
         } else {
-            island.setPadding(dp(8), dp(4), dp(8), dp(4));
+            island.setPadding(dp(7), dp(4), dp(7), dp(4));
             ((LinearLayout) island).setMinimumWidth(0);
             bgDrawable.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-            bgDrawable.setColors(BG_COLORS_COMPACT);
-            bgDrawable.setCornerRadius(dp(16));
+            bgDrawable.setColors(COMPACT_COLORS);
+            bgDrawable.setCornerRadius(dp(15));
+            bgDrawable.setStroke(dp(1), Color.parseColor("#4457A6FF"));
             h.removeCallbacks(tick);
             h.removeCallbacks(collapseR);
         }
@@ -602,12 +608,6 @@ public class IslandService extends NotificationListenerService {
         return IslandAccess.instance != null || Settings.canDrawOverlays(this);
     }
 
-    /**
-     * LOCK SCREEN NOTE:
-     * TYPE_APPLICATION_OVERLAY lock screen par system hide kar deta hai.
-     * Lock screen par sirf TYPE_ACCESSIBILITY_OVERLAY dikhta hai, isliye
-     * Accessibility service (IslandAccess) ON honi chahiye.
-     */
     @SuppressWarnings("deprecation")
     private boolean addWindow(View v, int width) {
         IslandAccess acc = IslandAccess.instance;
@@ -626,11 +626,7 @@ public class IslandService extends NotificationListenerService {
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = dp(TOP_MARGIN_DP);
-        if (Build.VERSION.SDK_INT >= 28) {
-            lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
+        lp.y = dp(6);
         try {
             useWm.addView(v, lp);
             curWm = useWm;
@@ -644,11 +640,11 @@ public class IslandService extends NotificationListenerService {
         v.post(() -> {
             v.setPivotX(v.getWidth() / 2f);
             v.setPivotY(0f);
-            v.setScaleX(0.3f);
-            v.setScaleY(0.5f);
+            v.setScaleX(0.35f);
+            v.setScaleY(0.55f);
             v.setAlpha(0f);
             v.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                    .setDuration(380)
+                    .setDuration(280)
                     .setInterpolator(new OvershootInterpolator(0.9f))
                     .start();
         });
@@ -663,10 +659,6 @@ public class IslandService extends NotificationListenerService {
             try { (curWm != null ? curWm : wm).removeView(island); } catch (Exception ignored) { }
             island = null;
         }
-        if (spinSmall != null) spinSmall.cancel();
-        if (spinBig != null) spinBig.cancel();
-        spinSmall = null;
-        spinBig = null;
         barsSmall = null;
         barsBig = null;
         mode = NONE;
@@ -677,29 +669,9 @@ public class IslandService extends NotificationListenerService {
         tvTitle = null;
     }
 
-    private ObjectAnimator spin(View v) {
-        ObjectAnimator a = ObjectAnimator.ofFloat(v, View.ROTATION, 0f, 360f);
-        a.setDuration(9000);
-        a.setInterpolator(new LinearInterpolator());
-        a.setRepeatCount(ObjectAnimator.INFINITE);
-        return a;
-    }
-
-    private void setSpin(ObjectAnimator a, boolean run) {
-        if (a == null) return;
-        if (run) {
-            if (!a.isStarted()) a.start();
-            else if (a.isPaused()) a.resume();
-        } else if (a.isStarted() && !a.isPaused()) {
-            a.pause();
-        }
-    }
-
     private void applyAnim() {
         if (mode != MUSIC) return;
         boolean pl = isPlaying();
-        setSpin(spinSmall, pl && !expanded);
-        setSpin(spinBig, pl && expanded);
         if (barsSmall != null) barsSmall.setPlaying(pl);
         if (barsBig != null) barsBig.setPlaying(pl);
     }
@@ -719,33 +691,20 @@ public class IslandService extends NotificationListenerService {
 
     // ---------- small drawn views ----------
 
-    /** Teen moving lines (equalizer). */
     static class Bars extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean playing;
 
         Bars(Context c) {
             super(c);
-            p.setColor(Color.parseColor("#5AB0FF"));
+            p.setColor(Color.parseColor("#66C2FF"));
         }
 
         void setPlaying(boolean b) {
-            playing = b;
-            invalidate(); // hamesha invalidate -> animation loop dobara start
-        }
-
-        // BUG FIX: jab view GONE -> VISIBLE hota tha to loop restart nahi hota tha,
-        // isliye click karne par lines ruki hui dikhti thi.
-        @Override
-        protected void onVisibilityChanged(View changedView, int visibility) {
-            super.onVisibilityChanged(changedView, visibility);
-            if (visibility == View.VISIBLE && playing) invalidate();
-        }
-
-        @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (playing) invalidate();
+            if (playing != b) {
+                playing = b;
+                invalidate();
+            }
         }
 
         @Override
@@ -764,47 +723,48 @@ public class IslandService extends NotificationListenerService {
         protected void onDraw(Canvas cv) {
             float w = getWidth(), hh = getHeight(), bw = w / 5f;
             float t = SystemClock.uptimeMillis() / 1000f;
-            float[] still = {0.4f, 0.8f, 0.55f};
+            float[] still = {0.42f, 0.85f, 0.58f};
             for (int i = 0; i < 3; i++) {
                 float f = playing
-                        ? 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(t * (6f + i * 2.3f) + i * 2.1f))
+                        ? 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(t * (5.2f + i * 2f) + i * 2.1f))
                         : still[i];
                 float bh = hh * f;
                 float x = i * bw * 2f;
                 float top = (hh - bh) / 2f;
                 cv.drawRoundRect(new RectF(x, top, x + bw, top + bh), bw / 2f, bw / 2f, p);
             }
-            if (playing) postInvalidateDelayed(33);
+            if (playing) postInvalidateDelayed(50);
         }
     }
 
-    /** Poora progress bar wave hai: played hissa bright + bada wave, baaki halka wave. */
     static class Wave extends View {
         private final Paint played = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rest = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final float d;
         private long posMs, durMs, t0;
         private boolean playing;
         private float phase;
+        private int lastShaderW = -1;
 
         Wave(Context c) {
             super(c);
             d = c.getResources().getDisplayMetrics().density;
             played.setStyle(Paint.Style.STROKE);
-            played.setStrokeWidth(2.6f * d);
+            played.setStrokeWidth(2.2f * d);
             played.setStrokeCap(Paint.Cap.ROUND);
             played.setStrokeJoin(Paint.Join.ROUND);
-            played.setColor(Color.parseColor("#6FB1FF"));
+            played.setColor(Color.parseColor("#5CC8FF"));
+
             rest.setStyle(Paint.Style.STROKE);
-            rest.setStrokeWidth(2f * d);
+            rest.setStrokeWidth(1.8f * d);
             rest.setStrokeCap(Paint.Cap.ROUND);
-            rest.setStrokeJoin(Paint.Join.ROUND);
-            rest.setColor(0x4DFFFFFF);
+            rest.setColor(Color.parseColor("#3866B3FF"));
+
+            halo.setColor(Color.parseColor("#3A4DA6FF"));
             knob.setColor(Color.WHITE);
-            glow.setColor(0x446FB1FF);
         }
 
         void setProgress(long pos, long dur, boolean isPlaying) {
@@ -813,12 +773,6 @@ public class IslandService extends NotificationListenerService {
             t0 = SystemClock.elapsedRealtime();
             playing = isPlaying;
             invalidate();
-        }
-
-        @Override
-        protected void onVisibilityChanged(View changedView, int visibility) {
-            super.onVisibilityChanged(changedView, visibility);
-            if (visibility == View.VISIBLE && playing) invalidate();
         }
 
         @Override
@@ -833,91 +787,77 @@ public class IslandService extends NotificationListenerService {
             if (visibility == View.VISIBLE && playing) invalidate();
         }
 
-        private float ampAt(float x, float px, float amp) {
-            // played hissa = full amp, aage smooth tarike se chhota wave
-            float k = Math.max(0f, Math.min(1f, (x - px) / (16f * d)));
-            return amp * (1f - 0.65f * k);
-        }
-
-        private float yAt(float x, float x0, float cy, float amp, float px, float wl) {
-            return cy + ampAt(x, px, amp) * (float) Math.sin((x - x0) / wl * 6.2832f - phase);
-        }
-
         @Override
         protected void onDraw(Canvas cv) {
-            float w = getWidth(), hh = getHeight();
-            float cy = hh / 2f, amp = hh * 0.30f;
-            float x0 = 6f * d, x1 = w - 6f * d, len = x1 - x0;
+            int iw = getWidth();
+            float w = iw, hh = getHeight();
+            if (w <= 0f || hh <= 0f) return;
+
+            float cy = hh / 2f;
+            float amp = playing ? hh * 0.25f : hh * 0.06f;
+            float x0 = 5f * d, x1 = w - 5f * d, len = Math.max(1f, x1 - x0);
             long cur = posMs + (playing ? SystemClock.elapsedRealtime() - t0 : 0);
             float frac = durMs > 0 ? Math.max(0f, Math.min(1f, cur / (float) durMs)) : 0f;
             float px = x0 + len * frac;
-            float wl = 14f * d;
+
+            if (iw != lastShaderW) {
+                lastShaderW = iw;
+                played.setShader(new LinearGradient(x0, cy, Math.max(x0 + 1f, x1), cy,
+                        new int[]{Color.parseColor("#3B82F6"), Color.parseColor("#67E8F9")},
+                        null, Shader.TileMode.CLAMP));
+            }
 
             path.reset();
-            path.moveTo(x0, yAt(x0, x0, cy, amp, px, wl));
-            for (float x = x0 + 2f * d; x < x1; x += 2f * d) {
-                path.lineTo(x, yAt(x, x0, cy, amp, px, wl));
+            float wl = 13f * d;
+            boolean first = true;
+            for (float x = x0; x < px; x += 3f * d) {
+                float y = cy + amp * (float) Math.sin((x - x0) / wl * 6.2832f - phase);
+                if (first) { path.moveTo(x, y); first = false; }
+                else path.lineTo(x, y);
             }
-            path.lineTo(x1, yAt(x1, x0, cy, amp, px, wl));
-
-            cv.save();
-            cv.clipRect(0, 0, px, hh);
-            cv.drawPath(path, played);
-            cv.restore();
-
-            cv.save();
-            cv.clipRect(px, 0, w, hh);
-            cv.drawPath(path, rest);
-            cv.restore();
-
-            float ky = yAt(px, x0, cy, amp, px, wl);
-            cv.drawCircle(px, ky, 7f * d, glow);
-            cv.drawCircle(px, ky, 4f * d, knob);
+            if (!first) {
+                float endY = cy + amp * (float) Math.sin((px - x0) / wl * 6.2832f - phase);
+                path.lineTo(px, endY);
+                cv.drawPath(path, played);
+            }
+            cv.drawLine(px, cy, x1, cy, rest);
+            cv.drawCircle(px, cy, 5.5f * d, halo);
+            cv.drawCircle(px, cy, 3.3f * d, knob);
 
             if (playing) {
-                phase += 0.20f;
-                postInvalidateDelayed(33);
+                phase += 0.28f;
+                postInvalidateDelayed(50);
             }
         }
     }
 
-    /** Controls: 0 = prev, 1 = play, 2 = pause, 3 = next. */
     static class Ctl extends View {
+        // 0 = prev, 1 = play, 2 = pause, 3 = next, 4 = stop
         private int kind;
-        private final float d;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glassRing = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Ctl(Context c, int kind) {
             super(c);
             this.kind = kind;
-            d = c.getResources().getDisplayMetrics().density;
-
+            float d = c.getResources().getDisplayMetrics().density;
             p.setStyle(Paint.Style.FILL_AND_STROKE);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth(2f * d);
+            p.setStrokeWidth(1.8f * d);
 
+            disc.setColor(Color.parseColor("#4DA6FF"));
             ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(2f * d);
-            ring.setColor(0x806FB1FF);
+            ring.setStrokeWidth(1.3f * d);
+            ring.setColor(Color.parseColor("#6699CCFF"));
 
-            glass.setColor(0x24FFFFFF);
-            glassRing.setStyle(Paint.Style.STROKE);
-            glassRing.setStrokeWidth(1f * d);
-            glassRing.setColor(0x336FB1FF);
-
-            // press effect (click phir bhi normal kaam karta hai)
-            setOnTouchListener((v, e) -> {
-                int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(90).start();
-                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(220)
-                            .setInterpolator(new OvershootInterpolator(2.5f)).start();
+            setOnTouchListener((v, ev) -> {
+                if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+                    v.animate().scaleX(0.86f).scaleY(0.86f).setDuration(80).start();
+                } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120)
+                            .setInterpolator(new OvershootInterpolator(1.2f)).start();
                 }
                 return false;
             });
@@ -930,18 +870,11 @@ public class IslandService extends NotificationListenerService {
             }
         }
 
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh);
-            disc.setShader(new LinearGradient(0, 0, 0, h,
-                    0xFFFFFFFF, 0xFFA9C8FF, Shader.TileMode.CLAMP));
-        }
-
         private void tri(Canvas cv, float x, float cy, float s, int dir) {
             Path path = new Path();
             path.moveTo(x - dir * 0.8f * s, cy - s);
             path.lineTo(x - dir * 0.8f * s, cy + s);
-            path.lineTo(x + dir * 0.9f * s, cy);
+            path.lineTo(x + dir * 0.92f * s, cy);
             path.close();
             cv.drawPath(path, p);
         }
@@ -953,39 +886,38 @@ public class IslandService extends NotificationListenerService {
             float m = Math.min(w, hh);
 
             if (kind == 1 || kind == 2) {
-                // bada white-blue gradient disc + blue ring
-                cv.drawCircle(cx, cy, m / 2f - 1.5f * d, disc);
-                cv.drawCircle(cx, cy, m / 2f - 0.8f * d, ring);
-                p.setColor(Color.parseColor("#0B1B3F"));
+                float r = m / 2f * 0.9f;
+                cv.drawCircle(cx, cy, r, disc);
+                cv.drawCircle(cx, cy, r, ring);
+                p.setColor(Color.parseColor("#050D1E"));
                 float s = m * 0.18f;
-                p.setPathEffect(new CornerPathEffect(s * 0.35f));
                 if (kind == 1) {
-                    tri(cv, cx + s * 0.2f, cy, s * 1.05f, 1);
+                    tri(cv, cx + s * 0.16f, cy, s * 1.05f, 1);
                 } else {
-                    p.setPathEffect(null);
-                    cv.drawRoundRect(new RectF(cx - s * 0.9f, cy - s * 0.95f, cx - s * 0.25f, cy + s * 0.95f),
-                            s * 0.3f, s * 0.3f, p);
-                    cv.drawRoundRect(new RectF(cx + s * 0.25f, cy - s * 0.95f, cx + s * 0.9f, cy + s * 0.95f),
-                            s * 0.3f, s * 0.3f, p);
+                    cv.drawRoundRect(new RectF(cx - s * 0.85f, cy - s * 0.95f, cx - s * 0.22f, cy + s * 0.95f),
+                            s * 0.25f, s * 0.25f, p);
+                    cv.drawRoundRect(new RectF(cx + s * 0.22f, cy - s * 0.95f, cx + s * 0.85f, cy + s * 0.95f),
+                            s * 0.25f, s * 0.25f, p);
                 }
+            } else if (kind == 4) {
+                cv.drawCircle(cx, cy, m / 2f * 0.76f, ring);
+                p.setColor(Color.parseColor("#93C5FD"));
+                float s = m * 0.15f;
+                cv.drawRoundRect(new RectF(cx - s, cy - s, cx + s, cy + s),
+                        s * 0.35f, s * 0.35f, p);
             } else {
-                // glass circle + soft rounded icon
-                cv.drawCircle(cx, cy, m / 2f * 0.94f, glass);
-                cv.drawCircle(cx, cy, m / 2f * 0.94f, glassRing);
-                p.setColor(Color.WHITE);
-                float s = m * 0.20f;
-                p.setPathEffect(new CornerPathEffect(s * 0.35f));
+                p.setColor(Color.parseColor("#E0F2FE"));
+                float s = m * 0.22f;
                 if (kind == 0) {
-                    cv.drawRoundRect(new RectF(cx - s * 1.2f, cy - s, cx - s * 0.8f, cy + s),
+                    cv.drawRoundRect(new RectF(cx - s * 1.15f, cy - s * 0.9f, cx - s * 0.8f, cy + s * 0.9f),
                             s * 0.2f, s * 0.2f, p);
-                    tri(cv, cx + s * 0.35f, cy, s, -1);
+                    tri(cv, cx + s * 0.32f, cy, s * 0.9f, -1);
                 } else {
-                    cv.drawRoundRect(new RectF(cx + s * 0.8f, cy - s, cx + s * 1.2f, cy + s),
+                    cv.drawRoundRect(new RectF(cx + s * 0.8f, cy - s * 0.9f, cx + s * 1.15f, cy + s * 0.9f),
                             s * 0.2f, s * 0.2f, p);
-                    tri(cv, cx - s * 0.35f, cy, s, 1);
+                    tri(cv, cx - s * 0.32f, cy, s * 0.9f, 1);
                 }
             }
-            p.setPathEffect(null);
         }
     }
 }
