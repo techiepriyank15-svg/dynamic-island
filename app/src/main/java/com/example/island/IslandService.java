@@ -3,9 +3,11 @@ package com.example.island;
 import android.animation.ObjectAnimator;
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -17,6 +19,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -35,9 +38,9 @@ import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -47,18 +50,20 @@ import java.util.Locale;
 public class IslandService extends NotificationListenerService {
 
     private static final int NONE = 0, NOTIF = 1, MUSIC = 2;
-    private static final long NOTIF_MS = 4000;
+    private static final long NOTIF_MS = 4500;
     private static final long EXPAND_MS = 4000;
     private static final long PAUSE_KEEP_MS = 8000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private WindowManager curWm;
+    private WindowManager.LayoutParams curLp;
     private MediaSessionManager msm;
 
     private View island;
     private int mode = NONE;
     private boolean expanded = false;
+    private boolean receiverOn = false;
 
     private MediaController mc;
     private boolean musicActive = false;
@@ -88,6 +93,21 @@ public class IslandService extends NotificationListenerService {
         }
     };
 
+    // screen on / unlock hone par island dobara banta hai, taaki lock screen par sahi window type use ho
+    private final Runnable refreshR = () -> {
+        if (mode == MUSIC && musicActive) {
+            removeNow();
+            ensureMusic();
+        }
+    };
+    private final BroadcastReceiver screenR = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            h.removeCallbacks(refreshR);
+            h.postDelayed(refreshR, 400);
+        }
+    };
+
     private final MediaSessionManager.OnActiveSessionsChangedListener sessL = this::onSessions;
 
     // ---------- lifecycle ----------
@@ -96,6 +116,15 @@ public class IslandService extends NotificationListenerService {
     public void onListenerConnected() {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+        if (!receiverOn) {
+            try {
+                IntentFilter f = new IntentFilter();
+                f.addAction(Intent.ACTION_SCREEN_ON);
+                f.addAction(Intent.ACTION_USER_PRESENT);
+                registerReceiver(screenR, f);
+                receiverOn = true;
+            } catch (Exception ignored) { }
+        }
         try {
             ComponentName cn = new ComponentName(this, IslandService.class);
             msm.addOnActiveSessionsChangedListener(sessL, cn, h);
@@ -110,6 +139,10 @@ public class IslandService extends NotificationListenerService {
             try { w.c.unregisterCallback(w); } catch (Exception ignored) { }
         }
         watches.clear();
+        if (receiverOn) {
+            try { unregisterReceiver(screenR); } catch (Exception ignored) { }
+            receiverOn = false;
+        }
         h.post(this::removeNow);
     }
 
@@ -133,33 +166,57 @@ public class IslandService extends NotificationListenerService {
         CharSequence text = e.getCharSequence(Notification.EXTRA_TEXT);
         if (title == null && text == null) return;
 
-        Drawable icon = null;
+        // sender ki photo (WhatsApp, Instagram etc. contact photo dete hain)
+        Drawable avatar = null;
         try {
-            icon = getPackageManager().getApplicationIcon(sbn.getPackageName());
+            Icon li = n.getLargeIcon();
+            if (li != null) avatar = li.loadDrawable(this);
         } catch (Exception ignored) { }
 
-        final Drawable ic = icon;
+        Drawable appIcon = null;
+        try {
+            appIcon = getPackageManager().getApplicationIcon(sbn.getPackageName());
+        } catch (Exception ignored) { }
+
+        final Drawable av = avatar != null ? avatar : appIcon;
+        final Drawable badge = avatar != null ? appIcon : null;
         final PendingIntent pi = n.contentIntent;
-        h.post(() -> showNotif(title, text, ic, pi));
+        h.post(() -> showNotif(title, text, av, badge, pi));
     }
 
-    private void showNotif(CharSequence title, CharSequence text, Drawable icon, PendingIntent pi) {
+    private void showNotif(CharSequence title, CharSequence text, Drawable avatar,
+                           Drawable badge, PendingIntent pi) {
         removeNow();
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setGravity(Gravity.CENTER_VERTICAL);
-        root.setPadding(dp(12), dp(8), dp(16), dp(8));
+        root.setPadding(dp(10), dp(8), dp(18), dp(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
         bg.setColors(new int[]{0xFF000000, 0xFF0A1A3A, 0xFF1D4FD7});
-        bg.setCornerRadius(dp(26));
+        bg.setCornerRadius(dp(30));
+        bg.setStroke(dp(1), 0x663A7BFF);
         root.setBackground(bg);
 
-        ImageView iv = new ImageView(this);
-        if (icon != null) iv.setImageDrawable(icon);
-        root.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        // gol photo + neela ring + chhota app badge
+        FrameLayout box = new FrameLayout(this);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(2), 0xFF5AB0FF);
+        box.setBackground(ring);
+        ImageView av = roundImage(dp(19));
+        if (avatar != null) av.setImageDrawable(avatar);
+        box.addView(av, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER));
+        if (badge != null) {
+            ImageView bi = roundImage(dp(8));
+            bi.setImageDrawable(badge);
+            box.addView(bi, new FrameLayout.LayoutParams(dp(16), dp(16),
+                    Gravity.BOTTOM | Gravity.END));
+        }
+        root.addView(box, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -167,16 +224,17 @@ public class IslandService extends NotificationListenerService {
 
         TextView tt = new TextView(this);
         tt.setTextColor(Color.WHITE);
-        tt.setTextSize(13);
+        tt.setTextSize(15);
         tt.setTypeface(Typeface.DEFAULT_BOLD);
+        tt.setLetterSpacing(0.02f);
         tt.setSingleLine(true);
         tt.setEllipsize(TextUtils.TruncateAt.END);
         tt.setText(title == null ? "" : title);
         col.addView(tt);
 
         TextView tx = new TextView(this);
-        tx.setTextColor(Color.parseColor("#A9C1F0"));
-        tx.setTextSize(11);
+        tx.setTextColor(Color.parseColor("#BFD4FF"));
+        tx.setTextSize(12);
         tx.setMaxLines(1);
         tx.setEllipsize(TextUtils.TruncateAt.END);
         tx.setText(text == null ? "" : text);
@@ -193,9 +251,9 @@ public class IslandService extends NotificationListenerService {
             restoreMusic();
         });
 
-        int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(300));
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(320));
         root.setAlpha(0f);
-        if (!addWindow(root, w)) return;
+        if (!addWindow(root, w, yBig())) return;
         island = root;
         mode = NOTIF;
         popIn(root);
@@ -348,7 +406,7 @@ public class IslandService extends NotificationListenerService {
 
         View root = buildMusicView();
         root.setAlpha(0f);
-        if (!addWindow(root, LinearLayout.LayoutParams.WRAP_CONTENT)) return;
+        if (!addWindow(root, LinearLayout.LayoutParams.WRAP_CONTENT, yCompact())) return;
         island = root;
         mode = MUSIC;
         expanded = false;
@@ -511,6 +569,11 @@ public class IslandService extends NotificationListenerService {
             h.removeCallbacks(tick);
             h.removeCallbacks(collapseR);
         }
+        // khulne par thoda neeche aata hai, band hone par wapas upar
+        if (curLp != null && curWm != null) {
+            curLp.y = e ? yBig() : yCompact();
+            try { curWm.updateViewLayout(island, curLp); } catch (Exception ignored) { }
+        }
         applyAnim();
         island.requestLayout();
         popIn(island);
@@ -581,12 +644,27 @@ public class IslandService extends NotificationListenerService {
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
+    private int statusBarH() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+    }
+
+    // chhoti pill ki jagah
+    private int yCompact() {
+        return dp(14);
+    }
+
+    // khula player aur notification island: status bar ke thoda neeche
+    private int yBig() {
+        return statusBarH() + dp(8);
+    }
+
     private boolean canShow() {
         return IslandAccess.instance != null || Settings.canDrawOverlays(this);
     }
 
     @SuppressWarnings("deprecation")
-    private boolean addWindow(View v, int width) {
+    private boolean addWindow(View v, int width, int y) {
         IslandAccess acc = IslandAccess.instance;
         WindowManager useWm = acc != null
                 ? (WindowManager) acc.getSystemService(WINDOW_SERVICE) : wm;
@@ -603,10 +681,11 @@ public class IslandService extends NotificationListenerService {
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = dp(8);
+        lp.y = y;
         try {
             useWm.addView(v, lp);
             curWm = useWm;
+            curLp = lp;
             return true;
         } catch (Exception e) {
             return false;
@@ -636,6 +715,7 @@ public class IslandService extends NotificationListenerService {
             try { (curWm != null ? curWm : wm).removeView(island); } catch (Exception ignored) { }
             island = null;
         }
+        curLp = null;
         if (spinSmall != null) spinSmall.cancel();
         if (spinBig != null) spinBig.cancel();
         spinSmall = null;
