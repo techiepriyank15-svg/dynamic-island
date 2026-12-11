@@ -7,6 +7,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -28,6 +29,7 @@ public class IslandService extends NotificationListenerService {
 
     private WindowManager wm;
     private View island;
+    private String lastMedia = "";
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable autoHide = this::collapse;
 
@@ -41,23 +43,44 @@ public class IslandService extends NotificationListenerService {
         h.post(this::removeNow);
     }
 
-    // Event based: sirf notification aane par chalta hai, battery almost zero.
+    private boolean isMedia(Notification n) {
+        return Notification.CATEGORY_TRANSPORT.equals(n.category)
+                || (n.extras != null && n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION));
+    }
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         Notification n = sbn.getNotification();
-        if (n == null || sbn.isOngoing()) return;
+        if (n == null) return;
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         if (!Settings.canDrawOverlays(this)) return;
+
+        boolean media = isMedia(n);
+        if (sbn.isOngoing() && !media) return;
 
         Bundle e = n.extras;
         CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence text = e.getCharSequence(Notification.EXTRA_TEXT);
         if (title == null && text == null) return;
 
+        if (media) {
+            String key = sbn.getPackageName() + "|" + title + "|" + text;
+            if (key.equals(lastMedia)) return;
+            lastMedia = key;
+        }
+
         Drawable icon = null;
-        try {
-            icon = getPackageManager().getApplicationIcon(sbn.getPackageName());
-        } catch (Exception ignored) { }
+        if (media) {
+            try {
+                Icon li = n.getLargeIcon();
+                if (li != null) icon = li.loadDrawable(this);
+            } catch (Exception ignored) { }
+        }
+        if (icon == null) {
+            try {
+                icon = getPackageManager().getApplicationIcon(sbn.getPackageName());
+            } catch (Exception ignored) { }
+        }
 
         final Drawable ic = icon;
         final PendingIntent pi = n.contentIntent;
@@ -82,6 +105,7 @@ public class IslandService extends NotificationListenerService {
         root.setBackground(bg);
 
         ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (icon != null) iv.setImageDrawable(icon);
         root.addView(iv, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
@@ -135,7 +159,6 @@ public class IslandService extends NotificationListenerService {
         }
         island = root;
 
-        // Pill se expand hone wala animation
         root.setPivotY(0f);
         root.setScaleX(0.3f);
         root.setScaleY(0.5f);
